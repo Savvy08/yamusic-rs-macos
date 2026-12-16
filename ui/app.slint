@@ -73,6 +73,25 @@ component CaptionButton inherits Rectangle {
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
+component MacToolbarButton inherits Rectangle {
+    callback clicked;
+    width: 28px;
+    height: 24px;
+    border-radius: 6px;
+    background: ta.pressed ? #ffffff26 : ta.has-hover ? #ffffff18 : transparent;
+    animate background { duration: App.motion ? 120ms : 0ms; }
+    property <brush> ink: ta.has-hover ? Theme.controls-color-primary-text-enabled-variant : Theme.controls-color-secondary-on-outline-enabled;
+    Rectangle {
+        width: 12px; height: 9px;
+        border-width: 1.2px; border-color: ink; border-radius: 2px;
+        Rectangle { x: 2px; y: 1.5px; width: 8px; height: 2px; border-radius: 1px; background: ink; }
+    }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component ResizeEdge inherits TouchArea {
     in property <int> dir;
     mouse-cursor: dir == 0 || dir == 4 ? MouseCursor.ns-resize
@@ -90,7 +109,7 @@ export component AppWindow inherits Window {
     // Своя рамка по умолчанию. «Системная рамка» — оформление KDE (и другого окружения)
     // или стандартное окно Windows. В мини-плеере рамка всегда своя.
     property <bool> own-frame: !App.system-frame || App.mini;
-    no-frame: own-frame;
+    no-frame: App.macos ? App.mini : own-frame;
     always-on-top: App.mini;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -150,7 +169,7 @@ export component AppWindow inherits Window {
 
     if !App.classic: Navbar {
         x: pad;
-        y: top - 16px;
+        y: App.macos && own-frame ? top : top - 16px;
         width: navbar-w;
         height: parent.height - self.y - pad-r;
     }
@@ -474,10 +493,10 @@ export component AppWindow inherits Window {
 
     // Перетаскивание окна за полосу заголовка.
     if own-frame: TouchArea {
-        x: App.classic && (App.can-back || App.fullscreen || Classic.page-open) ? Classic.pane-compact : App.fullscreen || App.classic ? 0px : content.x;
+        x: App.macos ? 76px : (App.classic && (App.can-back || App.fullscreen || Classic.page-open) ? Classic.pane-compact : App.fullscreen || App.classic ? 0px : content.x);
         y: 0;
-        width: parent.width - self.x - 4 * 46px;
-        height: new-vibe && !App.fullscreen ? 20px : top;
+        width: parent.width - self.x - (App.macos ? (App.classic ? 0px : 46px) : 4 * 46px);
+        height: new-vibe && !App.fullscreen ? (App.macos ? top : 20px) : top;
         // Системное перетаскивание забирает отпускание кнопки, поэтому начинается только после сдвига.
         property <bool> dragging;
         moved => {
@@ -490,7 +509,13 @@ export component AppWindow inherits Window {
         double-clicked => { App.toggle-maximize(); }
     }
 
-    if own-frame: HorizontalLayout {
+    // В обычном окне на macOS работают родные системные кнопки, а в карточке под верхним баром они не нужны.
+    if own-frame && App.macos && !App.classic && !App.mini && App.macos-menubar != "off": MacToolbarButton {
+        x: parent.width - 36px;
+        y: 4px;
+        clicked => { App.toggle-mini(); }
+    }
+    if own-frame && !App.macos: HorizontalLayout {
         x: parent.width - (App.classic ? 3 : 4) * 46px;
         y: 0;
         height: 32px;
@@ -499,20 +524,26 @@ export component AppWindow inherits Window {
         CaptionButton { kind: 1; over: classic-over; maximized: App.maximized; clicked => { App.toggle-maximize(); } }
         CaptionButton { kind: 2; over: classic-over; clicked => { App.close(); } }
     }
-    if !own-frame && !App.classic: CaptionButton {
+    if !own-frame && !App.classic && (!App.macos || App.macos-menubar != "off"): CaptionButton {
         x: parent.width - 46px;
         y: 0;
         kind: 3;
         clicked => { App.toggle-mini(); }
     }
 
-    if own-frame && !App.maximized: ResizeEdge { dir: 0; x: 8px; y: 0; width: parent.width - 16px - 4 * 46px; height: 4px; }
-    if own-frame && !App.maximized: ResizeEdge { dir: 4; x: 8px; y: parent.height - 4px; width: parent.width - 16px; height: 4px; }
-    if own-frame && !App.maximized: ResizeEdge { dir: 6; x: 0; y: 8px; width: 4px; height: parent.height - 16px; }
-    if own-frame && !App.maximized: ResizeEdge { dir: 2; x: parent.width - 4px; y: 32px; width: 4px; height: parent.height - 40px; }
-    if own-frame && !App.maximized: ResizeEdge { dir: 7; x: 0; y: 0; width: 8px; height: 8px; }
-    if own-frame && !App.maximized: ResizeEdge { dir: 5; x: 0; y: parent.height - 8px; width: 8px; height: 8px; }
-    if own-frame && !App.maximized: ResizeEdge { dir: 3; x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px; }
+    if own-frame && !App.maximized && (!App.macos || App.mini): ResizeEdge {
+        dir: 0;
+        x: App.macos ? 76px : 8px;
+        y: 0;
+        width: App.macos ? (parent.width - 76px - (App.classic ? 8px : 46px)) : (parent.width - 16px - 4 * 46px);
+        height: 4px;
+    }
+    if own-frame && !App.maximized && (!App.macos || App.mini): ResizeEdge { dir: 4; x: 8px; y: parent.height - 4px; width: parent.width - 16px; height: 4px; }
+    if own-frame && !App.maximized && (!App.macos || App.mini): ResizeEdge { dir: 6; x: 0; y: 8px; width: 4px; height: parent.height - 16px; }
+    if own-frame && !App.maximized && (!App.macos || App.mini): ResizeEdge { dir: 2; x: parent.width - 4px; y: 32px; width: 4px; height: parent.height - 40px; }
+    if own-frame && !App.maximized && (!App.macos || App.mini): ResizeEdge { dir: 7; x: 0; y: 0; width: 8px; height: 8px; }
+    if own-frame && !App.maximized && (!App.macos || App.mini): ResizeEdge { dir: 5; x: 0; y: parent.height - 8px; width: 8px; height: 8px; }
+    if own-frame && !App.maximized && (!App.macos || App.mini): ResizeEdge { dir: 3; x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px; }
 
     // Уведомление, как BaseNotification: полупрозрачная плашка, обложка 40 и текст.
     // Въезд и уход — переход Slide из react-toastify (`Toastify--animate` 0,7 с, кривая ease):

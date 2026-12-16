@@ -108,7 +108,12 @@ fn release_after_system_drag(ui: &AppWindow) {
 pub(super) fn sync_decorations(ui: &AppWindow) {
     let app = ui.global::<App>();
     let on = app.get_system_frame() && !app.get_mini();
+    #[cfg(target_os = "macos")]
+    sys::apply_window_style(ui.window(), app.get_system_frame(), app.get_mini());
+    #[cfg(not(target_os = "macos"))]
     ui.window().with_winit_window(|w| w.set_decorations(on));
+    #[cfg(target_os = "macos")]
+    let _ = on;
     sync_titlebar(ui);
 }
 
@@ -255,6 +260,16 @@ fn keep_on_screen(w: &slint::Window) {
 /// Показать окно: при запуске в трей оно ещё не создано, после закрытия в трей — спрятано.
 pub(super) fn reveal(ui: &AppWindow) {
     let first = !sys::created(ui.window());
+    #[cfg(target_os = "macos")]
+    {
+        ui.window().with_winit_window(|w| {
+            w.set_visible(true);
+            w.focus_window();
+        });
+        if ui.global::<App>().get_macos_menubar().as_str() != "always" {
+            crate::platform::menubar::set_visible(false);
+        }
+    }
     if let Err(e) = ui.show() {
         log(format!("окно не показалось: {e}"));
         return;
@@ -635,6 +650,64 @@ fn install_media(ui: &AppWindow, player: &Player) {
     });
 }
 
+#[cfg(target_os = "macos")]
+fn install_menubar(ui: &AppWindow, places: &Rc<Places>) {
+    use crate::platform::menubar::{self, Action};
+    use winit::dpi::LogicalSize;
+    let weak = ui.as_weak();
+    let pl = places.clone();
+    menubar::init(move |act| {
+        let Some(ui) = weak.upgrade() else { return };
+        let app = ui.global::<App>();
+        let w = ui.window();
+        match act {
+            Action::TogglePopover(anchor_x, anchor_y) => {
+                if app.get_mini() && sys::is_visible(w) {
+                    w.with_winit_window(|ww| ww.set_visible(false));
+                    return;
+                }
+                if !app.get_mini() {
+                    let was_max = window_maximized(w);
+                    pl.normal.set(Some((window_pos(w), w.size(), was_max)));
+                    app.set_mini(true);
+                    app.set_maximized(false);
+                    w.set_maximized(false);
+                    w.with_winit_window(|ww| {
+                        if was_max {
+                            ww.set_maximized(false);
+                        }
+                        ww.set_min_inner_size(Some(LogicalSize::new(360.0, 88.0)));
+                    });
+                    sys::apply_window_style(w, app.get_system_frame(), true);
+                }
+                let mini_w = 400.0_f32;
+                let mini_h = 88.0_f32;
+                w.set_size(slint::LogicalSize::new(mini_w, mini_h));
+                let k = w.scale_factor();
+                let (l, _t, r, _b) = sys::work_area(w);
+                let pw = (mini_w * k) as i32;
+                let px = ((anchor_x as f32 * k) as i32 - pw / 2)
+                    .clamp(l + (8.0 * k) as i32, (r - pw - (8.0 * k) as i32).max(l));
+                let py = ((anchor_y as f32 + 6.0) * k) as i32;
+                w.set_position(slint::PhysicalPosition::new(px, py));
+                sys::raise(w);
+            }
+            Action::Show => {
+                if app.get_mini() {
+                    app.invoke_toggle_mini();
+                } else {
+                    reveal(&ui);
+                    sys::raise(w);
+                }
+            }
+            Action::Quit => quit(),
+        }
+    });
+    if ui.global::<App>().get_macos_menubar().as_str() == "always" {
+        menubar::set_visible(true);
+    }
+}
+
 #[cfg(windows)]
 fn install_tray(ui: &AppWindow, player: &Player) {
     let weak = ui.as_weak();
@@ -706,6 +779,16 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
         let Some(ui) = weak.upgrade() else { return };
         let app = ui.global::<App>();
         let w = ui.window();
+        #[cfg(target_os = "macos")]
+        {
+            if !app.get_mini() && app.get_macos_menubar().as_str() != "off" {
+                let was_max = window_maximized(w);
+                pl.normal.set(Some((window_pos(w), w.size(), was_max)));
+                crate::platform::menubar::set_visible(true);
+                w.with_winit_window(|ww| ww.set_visible(false));
+                return;
+            }
+        }
         if !app.get_mini() {
             let was_max = window_maximized(w);
             pl.normal.set(Some((window_pos(w), w.size(), was_max)));
@@ -723,9 +806,12 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
                 if was_max {
                     ww.set_maximized(false);
                 }
+                #[cfg(not(target_os = "macos"))]
                 ww.set_decorations(false);
                 ww.set_min_inner_size(Some(if app.get_classic() { LogicalSize::new(150.0, 150.0) } else { LogicalSize::new(320.0, 88.0) }));
             });
+            #[cfg(target_os = "macos")]
+            sys::apply_window_style(w, app.get_system_frame(), true);
             let k = w.scale_factor();
             let (mini_w, mini_h) = match pl.classic_mini.get() {
                 _ if !app.get_classic() => (400.0, 88.0),
@@ -763,10 +849,19 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
             #[cfg(windows)]
             sys::set_frame(w, frame(&ui));
             w.with_winit_window(|ww| {
+                #[cfg(not(target_os = "macos"))]
                 ww.set_decorations(app.get_system_frame());
                 ww.set_max_inner_size(None::<LogicalSize<f64>>);
                 ww.set_min_inner_size(Some(LogicalSize::new(960.0, 640.0)));
             });
+            #[cfg(target_os = "macos")]
+            {
+                sys::apply_window_style(w, app.get_system_frame(), false);
+                sys::raise(w);
+                if app.get_macos_menubar().as_str() != "always" {
+                    crate::platform::menubar::set_visible(false);
+                }
+            }
             sync_titlebar(&ui);
             match pl.normal.take() {
                 Some((pos, size, max)) => {
@@ -857,6 +952,8 @@ pub(super) fn bind_window(ui: &AppWindow, places: &Rc<Places>, player: &Player) 
         });
     }
     install_media(ui, player);
+    #[cfg(target_os = "macos")]
+    install_menubar(ui, &places);
     // Alt+F4 и закрытие из панели задач: Slint сам только прячет окно, а процесс остаётся жить.
     let weak = ui.as_weak();
     ui.window().on_close_requested(move || {

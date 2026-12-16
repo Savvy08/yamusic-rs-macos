@@ -220,6 +220,8 @@ pub fn run(start_hidden: bool) -> Result<(), slint::PlatformError> {
     app.set_update_notify_only(cfg.update_notify_only);
     app.set_allow_explicit(cfg.allow_explicit);
     app.set_linux(cfg!(target_os = "linux"));
+    app.set_macos(cfg!(target_os = "macos"));
+    app.set_macos_menubar(if cfg.macos_menubar.is_empty() { "on_minimize".into() } else { cfg.macos_menubar.clone().into() });
     app.set_translations(crate::i18n::available());
     app.set_download_dir(music_dir(&cfg).display().to_string().into());
     app.set_download_flac(cfg.download_flac);

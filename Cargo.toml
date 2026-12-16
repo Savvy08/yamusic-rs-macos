@@ -73,6 +73,16 @@ futures-lite = "2"
 # Токен в связке ключей (GNOME Keyring, KWallet) через тот же zbus.
 secret-service = { version = "5.2", default-features = false, features = ["rt-async-io-crypto-rust"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow", "NSView", "NSResponder", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSMenu", "NSMenuItem", "NSImage", "NSControl", "NSButton", "NSApplication", "NSScreen", "NSEvent", "NSColor"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSValue", "NSDictionary", "NSObject", "NSArray", "NSData", "NSGeometry"] }
+objc2-media-player = { version = "0.3", default-features = false, features = ["MPRemoteCommandCenter", "MPRemoteCommand", "MPRemoteCommandEvent", "MPNowPlayingInfoCenter", "MPMediaItem", "block2"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer"] }
+raw-window-handle = "0.6"
+
 [build-dependencies]
 slint-build = "1.19"
 

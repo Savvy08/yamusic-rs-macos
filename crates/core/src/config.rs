@@ -54,6 +54,8 @@ pub struct Config {
     pub skin: String,
     /// Рамка оконного окружения: на Linux — как у KDE, на Windows — стандартное окно. Иначе своя.
     pub system_frame: bool,
+    /// Режим иконки в верхнем меню macOS: "on_minimize", "always", "off".
+    pub macos_menubar: String,
     /// Куда скачивать треки. Пусто — Музыка\Яндекс Музыка.
     pub download_dir: String,
     /// Скачивать FLAC, если он есть у трека.
@@ -123,6 +125,7 @@ impl Default for Config {
             mode: "smooth".into(),
             skin: "modern".into(),
             system_frame: false,
+            macos_menubar: "on_minimize".into(),
             download_dir: String::new(),
             download_flac: false,
             log_volume: false,

@@ -142,11 +142,115 @@ mod keyring {
     }
 }
 
+// Связка ключей macOS через системную утилиту security
+#[cfg(target_os = "macos")]
+mod keychain {
+    use std::collections::HashMap;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::sync::Mutex;
+    use yamusic_core::config::log;
+
+    const SERVICE: &str = "yamusic-rs";
+    static STORED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+    fn cached(f: impl FnOnce(&mut HashMap<String, String>)) {
+        f(STORED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new));
+    }
+
+    fn escape_arg(s: &str) -> String {
+        let mut out = String::with_capacity(s.len() + 2);
+        out.push('"');
+        for ch in s.chars() {
+            if ch == '"' || ch == '\\' {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out.push('"');
+        out
+    }
+
+    pub fn store(name: &str, secret: &str) -> bool {
+        let mut same = false;
+        cached(|m| same = m.get(name).is_some_and(|v| v == secret));
+        if same {
+            return true;
+        }
+        // Передаём команду через stdin в security -i, чтобы токен не светился в списке процессов.
+        let cmd = format!(
+            "add-generic-password -U -s {} -a {} -w {}\n",
+            escape_arg(SERVICE),
+            escape_arg(name),
+            escape_arg(secret)
+        );
+        let ok = Command::new("/usr/bin/security")
+            .arg("-i")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                if let Some(mut stdin) = child.stdin.take() {
+                    stdin.write_all(cmd.as_bytes())?;
+                }
+                child.wait_with_output()
+            })
+            .map(|out| {
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    log(format!("связка ключей macOS (запись): {}", err.trim()));
+                }
+                out.status.success()
+            })
+            .unwrap_or_else(|e| {
+                log(format!("связка ключей macOS: {e}"));
+                false
+            });
+        if ok {
+            cached(|m| {
+                m.insert(name.into(), secret.into());
+            });
+        }
+        ok
+    }
+
+    pub fn load(name: &str) -> Option<String> {
+        let out = Command::new("/usr/bin/security")
+            .args(["find-generic-password", "-s", SERVICE, "-a", name, "-w"])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let secret = String::from_utf8(out.stdout).ok()?.trim_end_matches(&['\r', '\n'][..]).to_string();
+        if secret.is_empty() {
+            return None;
+        }
+        cached(|m| {
+            m.insert(name.into(), secret.clone());
+        });
+        Some(secret)
+    }
+
+    pub fn remove(name: &str) {
+        cached(|m| {
+            m.remove(name);
+        });
+        let _ = Command::new("/usr/bin/security")
+            .args(["delete-generic-password", "-s", SERVICE, "-a", name])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// Префикс в config.json: секрет лежит в связке ключей, а не рядом.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const IN_KEYRING: &str = "keyring:";
 
-/// Спрятать секрет для хранения в конфиге. `name` различает секреты в связке ключей Linux,
+/// Спрятать секрет для хранения в конфиге. `name` различает секреты в связке ключей Linux/macOS,
 /// DPAPI на Windows он не нужен. None — спрятать негде.
 pub fn seal(name: &str, plain: &str) -> Option<String> {
     #[cfg(windows)]
@@ -158,8 +262,12 @@ pub fn seal(name: &str, plain: &str) -> Option<String> {
     {
         keyring::store(name, plain).then(|| format!("{IN_KEYRING}{name}"))
     }
+    #[cfg(target_os = "macos")]
+    {
+        keychain::store(name, plain).then(|| format!("{IN_KEYRING}{name}"))
+    }
     // Android: config.json и так лежит в личной папке приложения, другим приложениям её не прочесть.
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (name, plain);
         None
@@ -177,7 +285,11 @@ pub fn open(sealed: &str) -> Option<String> {
     {
         keyring::load(sealed.trim().strip_prefix(IN_KEYRING)?)
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        keychain::load(sealed.trim().strip_prefix(IN_KEYRING)?)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = sealed;
         None
@@ -188,7 +300,9 @@ pub fn open(sealed: &str) -> Option<String> {
 pub fn forget(name: &str) {
     #[cfg(target_os = "linux")]
     keyring::remove(name);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    keychain::remove(name);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = name;
 }
 

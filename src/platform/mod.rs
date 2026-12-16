@@ -3,11 +3,16 @@
 pub mod discord;
 #[cfg(target_os = "linux")]
 pub mod mpris;
+#[cfg(target_os = "macos")]
+pub mod menubar;
+#[cfg(target_os = "macos")]
+pub mod now_playing;
 pub mod secret;
 #[cfg(windows)]
 pub mod smtc;
 #[cfg_attr(windows, path = "sys/windows.rs")]
 #[cfg_attr(target_os = "linux", path = "sys/linux.rs")]
+#[cfg_attr(target_os = "macos", path = "sys/macos.rs")]
 pub mod sys;
 #[cfg(windows)]
 pub mod thumbbar;
@@ -95,6 +100,8 @@ pub fn init_process() {
 pub fn cleanup_tray() {
     #[cfg(windows)]
     tray::remove();
+    #[cfg(target_os = "macos")]
+    menubar::remove();
 }
 
 /// Подписаться на команды системного медиаплеера (SMTC на Windows, MPRIS на Linux).
@@ -125,6 +132,19 @@ pub fn install_media(player: &Player, on_event: impl Fn(MediaEvent) + Send + Syn
             mpris::Event::Shuffle(on) => MediaEvent::Shuffle(on),
             mpris::Event::Raise => MediaEvent::Raise,
             mpris::Event::Quit => MediaEvent::Quit,
+        };
+        on_event(ev);
+    });
+    #[cfg(target_os = "macos")]
+    now_playing::spawn(player.clone(), move |e| {
+        let ev = match e {
+            now_playing::Event::Play => MediaEvent::Play,
+            now_playing::Event::Pause => MediaEvent::Pause,
+            now_playing::Event::PlayPause => MediaEvent::PlayPause,
+            now_playing::Event::Next => MediaEvent::Next,
+            now_playing::Event::Prev => MediaEvent::Prev,
+            now_playing::Event::Seek(s) => MediaEvent::Seek(s),
+            now_playing::Event::SeekBy(s) => MediaEvent::SeekBy(s),
         };
         on_event(ev);
     });

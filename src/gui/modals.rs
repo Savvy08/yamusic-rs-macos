@@ -254,6 +254,15 @@ impl Ctx {
                 st.cfg.system_frame = on;
                 st.cfg.save();
             }
+            "macos-menubar:on_minimize" | "macos-menubar:always" | "macos-menubar:off" => {
+                let mode = id.strip_prefix("macos-menubar:").unwrap_or("on_minimize");
+                app.set_macos_menubar(mode.into());
+                #[cfg(target_os = "macos")]
+                crate::platform::menubar::set_visible(mode == "always");
+                let mut st = self.st.borrow_mut();
+                st.cfg.macos_menubar = mode.to_string();
+                st.cfg.save();
+            }
             "less-ai" => {
                 let on = !app.get_less_ai();
                 app.set_less_ai(on);

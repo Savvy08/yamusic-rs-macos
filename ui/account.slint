@@ -623,9 +623,42 @@ export component SettingsPage inherits Rectangle {
                     color: Theme.controls-color-primary-text-enabled;
                 }
             }
+            if App.macos: VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: "macOS";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.controls-color-primary-text-enabled-variant;
+                }
+                Text {
+                    text: T.t("Иконка в верхнем меню (Menu Bar)");
+                    font-size: 13px;
+                    font-weight: 500;
+                    color: Theme.controls-color-primary-text-enabled;
+                }
+                ModeOption {
+                    title: T.t("При сворачивании");
+                    desc: T.t("Кнопка в углу прячет окно в верхнее меню с управлением треками");
+                    selected: App.macos-menubar == "on_minimize" || App.macos-menubar == "";
+                    clicked => { App.setting("macos-menubar:on_minimize"); }
+                }
+                ModeOption {
+                    title: T.t("Всегда");
+                    desc: T.t("Иконка управления треками всегда в верхнем меню, кнопка прячет окно");
+                    selected: App.macos-menubar == "always";
+                    clicked => { App.setting("macos-menubar:always"); }
+                }
+                ModeOption {
+                    title: T.t("Выключено");
+                    desc: T.t("Без иконки в верхнем меню и без кнопки сворачивания в углу");
+                    selected: App.macos-menubar == "off";
+                    clicked => { App.setting("macos-menubar:off"); }
+                }
+            }
             SettingItem {
-                title: App.linux ? T.t("Запускать вместе с системой") : T.t("Запускать вместе с Windows");
-                desc: App.linux ? T.t("Приложение откроется при входе в систему") : T.t("Приложение откроется в трее, без окна");
+                title: (App.linux || App.macos) ? T.t("Запускать вместе с системой") : T.t("Запускать вместе с Windows");
+                desc: (App.linux || App.macos) ? T.t("Приложение откроется при входе в систему") : T.t("Приложение откроется в трее, без окна");
                 toggle: true;
                 on: App.autostart;
                 clicked => { App.setting("autostart"); }
